@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# SQLite database (contains live data, not source code)
+*.db
+*.sqlite
+*.sqlite3
+
+# uv lockfile (optional — remove this line if you want to commit it)
+# uv.lock
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
