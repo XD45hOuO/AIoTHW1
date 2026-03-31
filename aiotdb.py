@@ -1,7 +1,7 @@
 import sqlite3
 import os
 
-DB_NAME = "aiotdb.db"
+DB_NAME = "aiotreal.db"
 
 def setup_database():
     """Initialize database and create sensors table"""

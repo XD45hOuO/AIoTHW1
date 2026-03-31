@@ -19,7 +19,7 @@ API：
 
 import time
 from flask import Flask, request, jsonify, render_template_string
-import aiotdb
+import aiotdb   # 引用現有的資料庫模組
 
 # ============================================================
 # 設定區塊
@@ -115,6 +115,7 @@ HTML_TEMPLATE = """
   <header>
     <h1>🚀 AIoT Dashboard</h1>
     <div class="status">Real-time Environmental Monitoring</div>
+    <button onclick="clearData()" style="margin-top: 1rem; padding: 0.5rem 1rem; background: var(--secondary); color: white; border: none; border-radius: 0.5rem; cursor: pointer; font-weight: 600;">🗑️ 刪除所有數據 (Reset ID)</button>
   </header>
 
   <div class="container">
@@ -128,7 +129,7 @@ HTML_TEMPLATE = """
       <div class="card hum">
         <div class="lbl">Humidity</div>
         <div class="val">{{ latest.humidity }}%</div>
-        <div class="time">Last Update: {{ latest.timestamp }} UTC</div>
+        <div class="time">Last Update: {{ latest.time }} UTC</div>
       </div>
     </div>
     {% endif %}
@@ -191,6 +192,22 @@ HTML_TEMPLATE = """
         }
       }
     });
+
+    function clearData() {
+      if(confirm('確定要刪除所有測試數據嗎？此操作無法還原。')) {
+        fetch('/clear', {method: 'POST'})
+          .then(res => res.json())
+          .then(data => {
+            if(data.status === 'ok') {
+              alert('資料已清空！');
+              location.reload();
+            } else {
+              alert('清空失敗：' + data.message);
+            }
+          })
+          .catch(err => alert('請求失敗：' + err));
+      }
+    }
   </script>
 </body>
 </html>
@@ -203,7 +220,7 @@ def get_latest_rows(n: int = 30):
     import sqlite3
     conn = sqlite3.connect(aiotdb.DB_NAME)
     cursor = conn.cursor()
-    cursor.execute("SELECT id, timestamp, temp, humidity FROM sensors ORDER BY id DESC LIMIT ?", (n,))
+    cursor.execute("SELECT id, time, temp, humidity FROM sensor ORDER BY id DESC LIMIT ?", (n,))
     rows = cursor.fetchall()
     conn.close()
     return rows
@@ -216,7 +233,7 @@ def index():
     latest = None
     if rows:
         r = rows[0]
-        latest = {"timestamp": r[1], "temp": r[2], "humidity": r[3]}
+        latest = {"time": r[1], "temp": r[2], "humidity": r[3]}
     return render_template_string(HTML_TEMPLATE, rows=rows, latest=latest)
 
 
@@ -234,7 +251,7 @@ def upload():
         if temp is None or humidity is None:
             return jsonify({"status": "error", "message": "missing temp or humidity"}), 400
 
-        record_id = aiotdb.insert_data(temp=float(temp), humidity=float(humidity), data_type='REAL')
+        record_id = aiotdb.insert_data(temp=float(temp), humidity=float(humidity))
 
         ts = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
         print(f"[DB] 已寫入 id={record_id}  temp={temp}°C  humidity={humidity}%  time={ts}")
@@ -257,10 +274,22 @@ def get_data():
     """回傳最新 30 筆感測資料（JSON 格式）"""
     rows = get_latest_rows(30)
     result = [
-        {"id": r[0], "timestamp": r[1], "temp": r[2], "humidity": r[3]}
+        {"id": r[0], "time": r[1], "temp": r[2], "humidity": r[3]}
         for r in rows
     ]
     return jsonify(result)
+
+
+@app.route("/clear", methods=["POST"])
+def clear_db():
+    """清除資料庫中所有 sensor 資料並重置 ID"""
+    try:
+        aiotdb.clear_data()
+        print("[DB] 已接收清除指令，資料庫已清空並重置 ID")
+        return jsonify({"status": "ok", "message": "Database cleared"}), 200
+    except Exception as e:
+        print(f"[Error] /clear 發生例外：{e}")
+        return jsonify({"status": "error", "message": str(e)}), 500
 
 
 # ─── Main ─────────────────────────────────────────────────

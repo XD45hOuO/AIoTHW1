@@ -1,155 +1,78 @@
-# AIoT Local Demo
+# AIoT Hybrid Sensing Platform
 
-**Date:** 2026-03-17  
-**Stack:** ESP32 Simulator → Flask (HTTP) → SQLite3 → Streamlit
+**Date:** 2026-03-24  
+**Stack:** ESP32 (C++) DHT11 → Flask (Port 5000/5001) → SQLite3 → Streamlit (Port 8501)
 
 ---
 
 ## Architecture Overview
 
+This project has evolved into a hybrid AIoT platform capable of simultaneously absorbing **Real Physical Data** alongside **Computer-Simulated Data**, visualizing both streams independently on a dual-tab Streamlit interface.
+
 ```mermaid
 flowchart LR
-    A["esp32_sim.py\n(Fake DHT11 + ESP32 metadata)"]
-    B["Flask API\nflask_app.py\nport 5000"]
-    C["SQLite3\naiotdb.db\nsensors table"]
-    D["Streamlit Dashboard\nstreamlit_app.py\nport 8501"]
+    subgraph "Real Hardware Pipeline"
+        A["DHT11 Sensor\n(GPIO32)"] --> B["ESP32\ndht11_esp32.ino"]
+        B -- "HTTP POST\nPort 5000" --> C["esp32_sim_server.py"]
+        C -- "INSERT" --> DB2[("aiotdb.db (Real)")]
+    end
+    
+    subgraph "Virtual Simulation Pipeline"
+        S["esp32_sim.py"] -- "HTTP POST\nPort 5001" --> F["dht11_db_server.py"]
+        F -- "INSERT" --> DB1[("aiot.db (Virtual)")]
+    end
 
-    A -- "HTTP POST /sensor\nevery 5s" --> B
-    B -- "INSERT row" --> C
-    C -- "SELECT * FROM sensors" --> D
+    DB1 --> UI("Streamlit UI\nPort 8501")
+    DB2 --> UI
 ```
 
 ---
 
 ## Project Files
 
-| File | Purpose |
-|---|---|
-| `flask_app.py` | Flask REST API — receives sensor POSTs, stores to SQLite |
-| `esp32_sim.py` | ESP32 simulator — sends fake DHT11 readings every 5s |
-| `streamlit_app.py` | Streamlit dashboard — KPIs, charts, raw data table |
-| `requirements.txt` | Python dependency list |
-
----
-
-## Flask API — Endpoints
-
-| Method | Route | Description |
+| File | Role | Target Port |
 |---|---|---|
-| GET | `/health` | Liveness check, returns `{"status": "ok"}` |
-| POST | `/sensor` | Accepts DHT11 payload, saves to DB |
-| GET | `/sensors` | Returns last 100 readings as JSON |
-| GET | `/sensors/count` | Returns total row count |
+| `esp32_sim_server.py` | Flask API receiving **Real ESP32** traffic | 5000 |
+| `dht11_db_server.py` | Flask API receiving **Virtual Simulator** traffic | 5001 |
+| `esp32_sim.py` | Python simulator producing fake DHT11 readings | 5001 |
+| `streamlit_app.py` | Dashboard UI containing the `st.tabs` Real/Virtual views | 8501 |
+| `dht11_esp32.ino` | Firmware bridging the physical DHT11 module over WiFi to the Flask Server | — |
 
 ---
 
-## ESP32 Simulator — Payload
+## Streamlit Dashboard Features
 
-Sent every 5 seconds to `POST /sensor`:
-
-```json
-{
-  "device_id": "ESP32-AIOT-001",
-  "ssid": "HomeNetwork_5G",
-  "ip_address": "192.168.1.42",
-  "temperature": 23.5,
-  "humidity": 49.6
-}
-```
+The web view located at `http://localhost:8501` auto-refreshes every 2 seconds asynchronously and contains:
+- **Dual Tabs**: Instantly switch between the live ESP32 and the randomized Python simulator datasets.
+- **Dynamic KPI Metrics**: 3 distinct cards summarizing Row Count, Average Temp, and Average Humidity.
+- **Interactive Charting**: Plotly-rendered continuous line charts with color-coded boundaries (Red Temperature, Teal Humidity).
+- **Control Panel**: A sidebar interface holding dedicated "Clear Database" reset buttons.
 
 ---
 
-## Streamlit Dashboard — Components
+## Running the Platform
 
-- **4 KPI metric cards**: Total Readings, Avg Temperature, Avg Humidity, Last Device
-- **Temperature line chart** (red, time-indexed)
-- **Humidity line chart** (teal, time-indexed)
-- **Raw data table** (last 200 rows)
-- **Auto-refresh** every 5 seconds via `st.rerun()`
-
----
-
-## SQLite3 Database Schema
-
-**File location:** `c:\xampp\htdocs\aiot\aiotdb.db`  
-Auto-created on Flask startup via `init_db()`.
-
-```sql
-CREATE TABLE IF NOT EXISTS sensors (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    device_id   TEXT    NOT NULL,
-    ssid        TEXT,
-    ip_address  TEXT,
-    temperature REAL    NOT NULL,
-    humidity    REAL    NOT NULL,
-    timestamp   DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-```
-
----
-
-## Requirements
-
-```
-flask>=3.0.0
-requests>=2.31.0
-streamlit>=1.32.0
-pandas>=2.0.0
-```
-
-Install with:
-
+1. **Activate your Virtual Environment** first (`venv\Scripts\activate`).
+2. Run all four services simultaneously in separate windows:
 ```powershell
-pip install flask requests streamlit pandas
-```
+# 1. Start the Real Data Sink (Listens to ESP32)
+python esp32_sim_server.py 
 
-> **Note:** Python 3.14.3 and pip 25.3 are required. If `streamlit.exe` is not on PATH, use `python -m streamlit` instead.
+# 2. Start the Virtual Data Sink
+python dht11_db_server.py
 
----
+# 3. Start the UI Dashboard
+streamlit run streamlit_app.py
 
-## Running the Project
-
-Open **three separate terminals**, all from `c:\xampp\htdocs\aiot\`:
-
-```powershell
-# Terminal 1 — Flask API
-python flask_app.py
-
-# Terminal 2 — ESP32 Simulator
+# 4. Start the Virtual Data Generator (Optional)
 python esp32_sim.py
-
-# Terminal 3 — Streamlit Dashboard
-python -m streamlit run streamlit_app.py --server.port 8501
 ```
+3. Boot the physical ESP32 containing the flashed `dht11_esp32.ino`. Ensure Windows Firewall inbound rules on Port 5000 are open.
 
 ---
 
-## Service URLs
+## Troubleshooting Guide
 
-| Component | URL | Status |
-|---|---|---|
-| Flask API | `http://127.0.0.1:5000` | Port 5000 |
-| Health Check | `http://127.0.0.1:5000/health` | Returns `{"status": "ok"}` |
-| Streamlit Dashboard | `http://localhost:8501` | Port 8501 |
-
----
-
-## Verification
-
-**Health check:**
-```powershell
-python -c "import urllib.request, json; r = urllib.request.urlopen('http://127.0.0.1:5000/health'); print(json.loads(r.read()))"
-```
-
-**Check DB rows:**
-```powershell
-python -c "import sqlite3; conn = sqlite3.connect('aiotdb.db'); rows = conn.execute('SELECT * FROM sensors ORDER BY id DESC LIMIT 5').fetchall(); [print(r) for r in rows]; print('TOTAL:', conn.execute('SELECT COUNT(*) FROM sensors').fetchone()[0])"
-```
-
----
-
-## Notes
-
-- **Data persistence:** `aiotdb.db` is not cleared on restart. Delete it manually for a fresh database.
-- **PowerShell profile warning:** A `SecurityError` for `Microsoft.PowerShell_profile.ps1` may appear — this is a pre-existing system policy restriction and does **not** affect execution.
-- **Production warning:** Flask runs in development mode. Do not expose port 5000 publicly without authentication and a production WSGI server (e.g., gunicorn).
+- **ESP32 prints `[Status] WiFi 上傳失敗 ✗`**: Check if your host IP address (`SERVER_HOST`) has changed in the `.ino` firmware. Secondarily, launch an administrative PowerShell window and insert `New-NetFirewallRule -DisplayName "Flask AIoT" -Direction Inbound -LocalPort 5000 -Protocol TCP -Action Allow`.
+- **Streamlit charts vanish but numbers update**: Check the browser console. This is often isolated to a data clearing sequence when zero rows remain.
+- **DHT11 says `讀取失敗`**: Verify the signal line is correctly pinned to GPIO32 and 3.3V is securely seated.

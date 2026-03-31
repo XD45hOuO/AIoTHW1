@@ -13,7 +13,8 @@
     DHT11 DATA -> ESP32 GPIO25
 
   使用程式庫（請在 Arduino Library Manager 安裝）：
-    - SimpleDHT
+    - DHT sensor library (by Adafruit)
+    - Adafruit Unified Sensor
 
   WiFi 設定：
     修改下方 WIFI_SSID 與 WIFI_PASSWORD 為你的 WiFi 名稱與密碼
@@ -27,7 +28,7 @@
 
 #include <WiFi.h>
 #include <HTTPClient.h>
-#include <SimpleDHT.h>
+#include <DHT.h>
 
 // ============================================================
 // 設定區塊（依需求修改）
@@ -35,14 +36,15 @@
 const char* WIFI_SSID     = "xd45houo";       // 你的 WiFi 名稱
 const char* WIFI_PASSWORD = "Q2kV1tA375";   // 你的 WiFi 密碼
 
-const char* SERVER_HOST = "192.168.210.47";  // 電腦的 IP 位址
-const int   SERVER_PORT = 5001;            // dht11_db_server.py 的 Port
+const char* SERVER_HOST = "192.168.48.47";   // 電腦目前的 IP 位址
+const int   SERVER_PORT = 5000;            // flask_server.py 的 Port (Real DB)
 
-#define DHTPIN 25                           // DHT11 資料線接在 GPIO25
+#define DHTPIN 32                         // DHT11 資料線接在 GPIO32
+#define DHTTYPE DHT11                     // 設定感測器型號
 const int READ_INTERVAL_S = 10;            // 每幾秒讀取並上傳一次
 // ============================================================
 
-SimpleDHT11 dht;
+DHT dht(DHTPIN, DHTTYPE);
 
 // ─── WiFi 連線 ────────────────────────────────────────────
 void connectWiFi() {
@@ -71,7 +73,7 @@ bool sendViaWiFi(float t, float h) {
   }
 
   HTTPClient http;
-  String url = String("http://") + SERVER_HOST + ":" + SERVER_PORT + "/upload";
+  String url = String("http://") + SERVER_HOST + ":" + SERVER_PORT + "/sensor";
   http.begin(url);
   http.addHeader("Content-Type", "application/json");
 
@@ -114,26 +116,24 @@ void setup() {
   Serial.println("  (USB12連快板)");
   Serial.println("==============================");
   connectWiFi();
+  dht.begin();
   Serial.println("[DHT11] 感測器初始化完成，開始讀取...");
 }
 
 // ─── Loop ─────────────────────────────────────────────────
 void loop() {
-  byte temperature = 0;
-  byte humidity    = 0;
-  int  err         = SimpleDHTErrSuccess;
-
   Serial.println("---------------------------------");
 
   // 讀取 DHT11
-  if ((err = dht.read(DHTPIN, &temperature, &humidity, NULL)) != SimpleDHTErrSuccess) {
-    Serial.printf("[DHT11] 讀取失敗，err=%d\n", err);
+  float h = dht.readHumidity();
+  float t = dht.readTemperature();
+
+  // 確認是否有讀取失敗
+  if (isnan(h) || isnan(t)) {
+    Serial.println("[DHT11] 讀取失敗！請檢查接線或是感測器是否損壞");
     delay(3000);
     return;
   }
-
-  float t = (float)temperature;
-  float h = (float)humidity;
 
   Serial.printf("[DHT11] 溫度=%.1f°C  濕度=%.1f%%\n", t, h);
 

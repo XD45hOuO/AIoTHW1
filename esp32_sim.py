@@ -1,49 +1,85 @@
+"""
+esp32_sim.py  –  Fake ESP32 + DHT11 sensor simulator
+=====================================================
+Sends a JSON POST to Flask /sensor every 5 seconds with:
+  - temp        : simulated DHT11 temperature (°C)
+  - humidity    : simulated DHT11 humidity (%)
+  - device_id   : fake ESP32 chip-ID string
+  - wifi_ssid   : simulated WiFi SSID
+  - wifi_rssi   : simulated WiFi RSSI (dBm)
+  - ip_address  : simulated STA IP assigned by AP
+  - uptime_s    : seconds since sim started
+
+No WiFi delay, packet-loss, or network simulation.
+"""
+
 import time
-import requests
 import random
+import requests
 
-SERVER_URL = "http://localhost:5000/sensor"
-SEND_INTERVAL = 5  # seconds
+# ── Config ─────────────────────────────────────────────────────
+SERVER_URL_FLASK = "http://127.0.0.1:5000/sensor"
+SERVER_URL_HTML  = "http://127.0.0.1:5001/upload"
+INTERVAL_S   = 2          # POST every 2 seconds
+DEVICE_ID    = "ESP32-SIM-AABBCCDD"
+WIFI_SSID    = "HomeAP_2.4G"
+STA_IP       = "192.168.1.109"
 
-# Simulated ESP32 Metadata
-DEVICE_METADATA = {
-    "mac": "AA:BB:CC:DD:EE:FF",
-    "ip": "192.168.1.100",
-    "device_name": "ESP32-DHT11-Sim"
-}
+# DHT11 realistic ranges
+TEMP_MIN, TEMP_MAX     = 18.0, 36.0
+HUM_MIN,  HUM_MAX      = 40.0, 90.0
+# ───────────────────────────────────────────────────────────────
 
-def generate_sensor_data():
-    """Simulate DHT11 temperature and humidity readings"""
-    # Typical indoor range
-    temp = round(random.uniform(22.0, 28.0), 2)
-    humidity = round(random.uniform(40.0, 60.0), 2)
-    return temp, humidity
+def generate_reading(t0: float) -> dict:
+    """Return a fake sensor payload mimicking an ESP32 JSON packet."""
+    temp     = round(random.uniform(TEMP_MIN, TEMP_MAX), 1)
+    humidity = round(random.uniform(HUM_MIN,  HUM_MAX),  1)
+    rssi     = random.randint(-80, -40)
+    uptime   = int(time.time() - t0)
 
-def send_data():
-    """Send simulated sensor data to the server via POST"""
-    temp, humidity = generate_sensor_data()
-    payload = {
-        "temp": temp,
-        "humidity": humidity,
-        **DEVICE_METADATA
+    return {
+        "device_id":  DEVICE_ID,
+        "wifi_ssid":  WIFI_SSID,
+        "wifi_rssi":  rssi,
+        "ip_address": STA_IP,
+        "uptime_s":   uptime,
+        "temp":       temp,
+        "humidity":   humidity,
     }
-    
-    try:
-        response = requests.post(SERVER_URL, json=payload, timeout=5)
-        if response.status_code == 201:
-            print(f"[Sim] Data sent successfully: Temp={temp}, Hum={humidity}")
-        else:
-            print(f"[Sim] Server returned error: {response.status_code} - {response.text}")
-    except requests.exceptions.ConnectionError:
-        print("[Sim] Error: Could not connect to server. Is it running?")
-    except Exception as e:
-        print(f"[Sim] Unexpected error: {e}")
+
+
+def main():
+    t0 = time.time()
+    print(f"[SIM] ESP32 simulator started")
+    print(f"[SIM]   → Flask API : {SERVER_URL_FLASK}")
+    print(f"[SIM]   → HTML DB   : {SERVER_URL_HTML}")
+    print(f"[SIM] Device  : {DEVICE_ID}  |  SSID: {WIFI_SSID}  |  IP: {STA_IP}")
+    print(f"[SIM] Interval: {INTERVAL_S}s   (Ctrl-C to stop)\n")
+
+    seq = 0
+    while True:
+        seq += 1
+        payload = generate_reading(t0)
+        ts      = time.strftime("%H:%M:%S")
+
+        # 1) Send to Flask Server (Port 5000) - Real Data endpoint (Disabled for simulator)
+        # try:
+        #     resp_flask = requests.post(SERVER_URL_FLASK, json=payload, timeout=4)
+        #     print(f"[{ts}] #{seq:04d} -> Flask(5000) : HTTP {resp_flask.status_code}")
+        # except Exception as exc:
+        #     pass
+            
+        # 2) Send to HTML Dashboard Server (Port 5001)
+        try:
+            resp_html = requests.post(SERVER_URL_HTML, json=payload, timeout=4)
+            print(f"[{ts}] #{seq:04d} -> HTML (5001) : HTTP {resp_html.status_code}")
+        except Exception as exc:
+            pass
+
+        print(f"      temp={payload['temp']}°C  hum={payload['humidity']}%")
+
+        time.sleep(INTERVAL_S)
+
 
 if __name__ == "__main__":
-    print(f"ESP32 Simulator starting. Sending to {SERVER_URL} every {SEND_INTERVAL}s")
-    try:
-        while True:
-            send_data()
-            time.sleep(SEND_INTERVAL)
-    except KeyboardInterrupt:
-        print("\n[Sim] Stopping simulator.")
+    main()

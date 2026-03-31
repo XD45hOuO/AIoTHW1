@@ -5,6 +5,8 @@ import aiotdb
 app = Flask(__name__)
 
 # Initialize database on startup
+print(f"LOADING AIOTDB FROM MAP: {aiotdb.__file__}")
+print(f"TARGET DB PATH: {aiotdb.DB_NAME}")
 aiotdb.setup_database()
 
 @app.route("/health", methods=["GET"])
